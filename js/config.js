@@ -72,9 +72,9 @@ export const CONFIG = {
     },
 
     gestures: {
-        fistExtensionRatio: 1.5,   // 低于此值判定为握拳
-        openExtensionRatio: 1.7,   // 高于此值判定为张开
-        pinchRatio: 0.35,          // 低于此值判定为捏合
+        fistExtensionRatio: 1.4,   // 低于此值判定为握拳
+        openExtensionRatio: 1.58,  // 高于此值判定为张开（彩带变爱心）
+        pinchRatio: 0.32,          // 低于此值判定为捏合
         minHandSize: 0.02,         // 手太小（太远）时忽略，避免抖动
     },
 };

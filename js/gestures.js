@@ -20,9 +20,9 @@ const MODEL_PATH =
     'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 
 const MODE_LABEL = {
-    TREE: '握拳 · 聚成树',
-    SCATTER: '张开 · 星云',
-    FOCUS: '捏合 · 看照片',
+    TREE: '✊ 握拳 · 聚成圣诞树',
+    SCATTER: '🖐 张开 · 散开粒子，彩带变爱心',
+    FOCUS: '🤏 捏合 · 看照片',
     THUMB_UP: '👍 · 上一张',
 };
 
@@ -41,6 +41,7 @@ let activeGesture = null;
 let selectedPhotoIndex = 0;
 let cameraStarting = false;
 let cameraStarted = false;
+let predictionStarted = false;
 
 function getPhotos() {
     return particleSystem.filter(p => p.type === 'PHOTO');
@@ -90,7 +91,8 @@ function setGestureButton(text, busy = false) {
 /** 失败也要让用户看见原因，而不是把预览框一藏了之。 */
 function fail(message) {
     cameraStarting = false;
-    document.body.classList.remove('gestures-on');
+    predictionStarted = false;
+    document.body.classList.remove('gestures-on', 'gestures-running');
     setStatus(message);
     showToast(message, 6500);
     setGestureButton('重试开启手势', false);
@@ -103,6 +105,15 @@ function withTimeout(promise, milliseconds, message) {
             setTimeout(() => reject(new Error(message)), milliseconds)
         ),
     ]);
+}
+
+/** loadeddata 可能在模型下载期间就触发，这里保证识别循环只启动一次。 */
+function startPrediction() {
+    // 模型没就绪时先不启动循环；模型加载完会用 readyState 再补一次调用。
+    if (predictionStarted || !handLandmarker) return;
+    predictionStarted = true;
+    document.body.classList.add('gestures-running');
+    predictWebcam();
 }
 
 export async function initGestures() {
@@ -143,6 +154,11 @@ export async function initGestures() {
         return false;
     }
 
+    // 先挂监听再赋 srcObject：否则 loadeddata 可能在模型下载时偷偷触发，
+    // 后面再补监听就永远不会调用识别循环。
+    predictionStarted = false;
+    document.body.classList.remove('gestures-running');
+    video.addEventListener('loadeddata', startPrediction, { once: true });
     video.srcObject = stream;
     setGestureButton('加载手势模型…', true);
     setStatus('摄像头已连接，正在加载手势模型…');
@@ -159,20 +175,23 @@ export async function initGestures() {
         });
     } catch (err) {
         console.warn('[tree] MediaPipe model failed:', err);
+        video.removeEventListener('loadeddata', startPrediction);
         stream.getTracks().forEach((track) => track.stop());
         video.srcObject = null;
+        predictionStarted = false;
         fail('手势模型加载失败，请检查网络后重试 · 鼠标仍可操作');
         return false;
     }
 
-    video.addEventListener('loadeddata', predictWebcam, { once: true });
+    // 若事件在模型加载期间已经来过，这里补一次启动；否则交给上面的监听。
+    if (video.readyState >= 2) startPrediction();
 
-    setStatus('摄像头已开启：✌️ 下一张 · 👍 上一张');
+    setStatus('✊ 树 · 🖐 爱心星云 · ✌️ 下一张 · 👍 上一张');
     cameraStarted = true;
     cameraStarting = false;
     document.body.classList.add('gestures-on');
     setGestureButton('手势已开启 ✓', false);
-    showToast('手势已开启：✌️ 下一张 · 👍 上一张 · 🤏 聚焦 · 🖐 星云', 4000);
+    showToast('手势已开启：✊ 握拳成树 · 🖐 张手散开变爱心 · ✌️ 下一张 · 👍 上一张', 5000);
     return true;
 }
 

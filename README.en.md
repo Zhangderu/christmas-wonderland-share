@@ -24,7 +24,7 @@ A 100% front-end Christmas card. Upload up to 8 photos, write a note, generate a
 | Gesture | Action |
 | --- | --- |
 | ✊ Fist | Gather particles into the tree |
-| 🖐 Open palm | Scatter into a nebula; move sideways to rotate |
+| 🖐 Open palm | Scatter into a nebula and morph the ribbon into a heart; move sideways to rotate |
 | ✌️ V sign | **Next photo** |
 | 👍 Thumb up | **Previous photo** |
 | 🤏 Pinch | Focus the current photo |
