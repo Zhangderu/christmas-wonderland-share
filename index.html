@@ -1,0 +1,154 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Christmas Wonderland · 送给特别的你</title>
+    <meta name="description" content="上传照片，生成一份会动的圣诞礼物。对方可以用手势或鼠标一张张翻看回忆。">
+    <meta name="theme-color" content="#050d1a">
+
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Christmas Wonderland · 给你的圣诞礼物">
+    <meta property="og:description" content="一棵会发光的圣诞树，藏着想一张一张讲给你听的回忆。">
+    <meta property="og:url" content="https://zhangderu.github.io/christmas-wonderland-share/">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&display=swap">
+    <link rel="stylesheet" href="css/style.css">
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+            "@mediapipe/tasks-vision": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/+esm"
+        }
+    }
+    </script>
+</head>
+<body>
+
+    <div id="loader">
+        <div class="spinner"></div>
+        <div class="loader-text">Loading Memories</div>
+    </div>
+
+    <div id="canvas-container"></div>
+
+    <div id="ui-layer">
+        <header class="brand">
+            <h1>Christmas Wonderland</h1>
+            <p class="brand-sub">把回忆挂上圣诞树 · 送给你喜欢的人</p>
+        </header>
+
+        <!-- 创建者：上传照片 → 写留言 → 生成分享地址 -->
+        <aside id="creator-panel" class="side-panel">
+            <div class="panel-title">01 · 挑几张回忆</div>
+            <div id="photo-count" class="photo-count">PHOTOS 0 / 12</div>
+            <div class="photo-gallery-heading">
+                <span>YOUR MEMORIES</span>
+                <button id="clear-photos-btn" type="button">CLEAR ALL</button>
+            </div>
+            <div id="photo-gallery" class="photo-gallery" aria-label="已上传的照片"></div>
+
+            <div class="btn-group">
+                <label class="upload-btn">
+                    选择照片
+                    <input type="file" id="file-input" multiple accept="image/*">
+                </label>
+                <label class="upload-btn">
+                    选择文件夹
+                    <input type="file" id="folder-input" webkitdirectory directory multiple>
+                </label>
+            </div>
+
+            <div class="panel-divider"></div>
+            <div class="panel-title">02 · 写点什么，然后送出去</div>
+            <label class="field-label" for="gift-title-input">礼物标题</label>
+            <input id="gift-title-input" class="gift-input" type="text"
+                   maxlength="40" value="Merry Christmas" placeholder="例如：给我们的第一个圣诞">
+            <label class="field-label" for="gift-message-input">想对 TA 说的话</label>
+            <textarea id="gift-message-input" class="gift-input" rows="2" maxlength="160"
+                      placeholder="有些回忆，想一张一张讲给你听。"></textarea>
+
+            <div class="btn-group">
+                <button class="upload-btn primary" id="share-link-btn" type="button">生成分享链接</button>
+                <button class="upload-btn" id="share-file-btn" type="button">下载分享页</button>
+            </div>
+
+            <div id="share-result" hidden>
+                <input id="share-url" class="gift-input share-url" type="text" readonly
+                       aria-label="分享链接" placeholder="分享链接会出现在这里">
+                <button class="upload-btn" id="copy-share-btn" type="button">复制链接</button>
+            </div>
+            <p id="share-hint" class="share-hint" hidden></p>
+
+            <div class="panel-divider"></div>
+            <div class="btn-group">
+                <button class="upload-btn" id="camera-btn" type="button">开启手势</button>
+                <button class="upload-btn" id="save-btn" type="button">保存画面</button>
+                <button class="upload-btn" id="help-btn" type="button">玩法说明</button>
+            </div>
+            <p class="hint-text">拖拽旋转 · 滚轮缩放 · T 聚成树 · S 散开</p>
+        </aside>
+
+        <!-- 接收者：礼物展示面板 -->
+        <div id="gift-panel" hidden>
+            <div class="gift-head">
+                <div class="gift-kicker">A LITTLE CHRISTMAS GIFT · FOR YOU</div>
+                <h2 id="gift-title">Merry Christmas</h2>
+                <p id="gift-message"></p>
+            </div>
+
+            <div id="gift-error" hidden></div>
+
+            <div class="gift-nav">
+                <button id="gift-prev" class="nav-btn" type="button" aria-label="上一张照片">‹</button>
+                <div class="gift-nav-center">
+                    <div id="gift-counter" class="gift-counter">01 / 01</div>
+                    <div class="gift-tip">✌️ 下一张 · 👍 上一张 · 点箭头 / 左右滑动 / ← →</div>
+                </div>
+                <button id="gift-next" class="nav-btn" type="button" aria-label="下一张照片">›</button>
+            </div>
+
+            <button id="gift-camera-btn" class="gift-camera-btn" type="button">📷 开启手势控制</button>
+        </div>
+    </div>
+
+    <div id="onboarding" hidden>
+        <div class="onboarding-card">
+            <h2>一份会动的圣诞礼物</h2>
+            <ul class="gesture-list">
+                <li>
+                    <span class="gesture-emoji">📸</span>
+                    <strong>先上传照片</strong>
+                    <span>选几张回忆，写一句想说的话，生成链接发给喜欢的人</span>
+                </li>
+                <li>
+                    <span class="gesture-emoji">✌️</span>
+                    <strong>比 V 下一张</strong>
+                    <span>对方打开礼物后，👍 收指伸拇指是上一张，捏合重新聚焦</span>
+                </li>
+                <li>
+                    <span class="gesture-emoji">🤏</span>
+                    <strong>没有摄像头也能玩</strong>
+                    <span>点箭头、左右滑动、按 ← → 都能切换照片</span>
+                </li>
+            </ul>
+            <p class="onboarding-note">
+                手势需要点击「开启手势」并允许摄像头；拒绝授权也不影响鼠标操作。
+            </p>
+            <button class="upload-btn onboarding-start" id="onboarding-close" type="button">开始</button>
+        </div>
+    </div>
+
+    <div id="webcam-wrapper">
+        <video id="webcam" autoplay playsinline muted></video>
+        <div id="debug-info">—</div>
+        <div id="status-info">等待开启手势…</div>
+    </div>
+
+    <script type="module" src="js/main.js"></script>
+</body>
+</html>

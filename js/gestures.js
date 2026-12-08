@@ -1,0 +1,377 @@
+﻿/**
+ * V8.7 Gesture Controller
+ * TREE / SCATTER / FOCUS / V-next
+ */
+import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
+import { CONFIG, STATE } from './config.js';
+import { particleSystem } from './particle.js';
+import { setStatus, setDebug } from './ui.js';
+import {
+    focusCurrentPhoto as focusGiftPhoto,
+    isGiftActive,
+    nextPhoto as nextGiftPhoto,
+    prevPhoto as prevGiftPhoto,
+} from './gift.js';
+
+const WASM_PATH =
+    'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm';
+
+const MODEL_PATH =
+    'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+
+const MODE_LABEL = {
+    TREE: '握拳 · 聚成树',
+    SCATTER: '张开 · 星云',
+    FOCUS: '捏合 · 看照片',
+    THUMB_UP: '👍 · 上一张',
+};
+
+const CONFIRM_FRAMES = 4;
+const ERROR_LIMIT = 30;
+
+let handLandmarker = null;
+let video = null;
+let lastVideoTime = -1;
+let consecutiveErrors = 0;
+
+let candidateGesture = null;
+let candidateFrames = 0;
+let neutralFrames = 0;
+let activeGesture = null;
+let selectedPhotoIndex = 0;
+let cameraStarting = false;
+let cameraStarted = false;
+
+function getPhotos() {
+    return particleSystem.filter(p => p.type === 'PHOTO');
+}
+
+function focusPhoto(index) {
+    const photos = getPhotos();
+
+    if (!photos.length) {
+        STATE.focusTarget = null;
+        STATE.mode = 'TREE';
+        setStatus('请先上传照片');
+        return false;
+    }
+
+    selectedPhotoIndex =
+        ((index % photos.length) + photos.length) % photos.length;
+
+    STATE.focusTarget = photos[selectedPhotoIndex].mesh;
+    STATE.mode = 'FOCUS';
+
+    setStatus(`照片 ${selectedPhotoIndex + 1} / ${photos.length}`);
+    return true;
+}
+
+function nextPhoto() {
+    const photos = getPhotos();
+
+    if (!photos.length) {
+        setStatus('请先上传照片');
+        return;
+    }
+
+    focusPhoto(selectedPhotoIndex + 1);
+}
+
+export async function initGestures() {
+    if (cameraStarted || cameraStarting) return cameraStarted;
+    cameraStarting = true;
+
+    video = document.getElementById('webcam');
+
+    try {
+        const vision = await FilesetResolver.forVisionTasks(WASM_PATH);
+
+        handLandmarker = await HandLandmarker.createFromOptions(vision, {
+            baseOptions: {
+                modelAssetPath: MODEL_PATH,
+                delegate: 'GPU',
+            },
+            runningMode: 'VIDEO',
+            numHands: 1,
+        });
+    } catch (err) {
+        console.warn('[tree] MediaPipe model failed:', err);
+        cameraStarting = false;
+        disableWebcamUI('手势模型加载失败 · 鼠标仍可操作');
+        return false;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+        cameraStarting = false;
+        disableWebcamUI('浏览器不支持摄像头');
+        return false;
+    }
+
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+                width: { ideal: 640 },
+                height: { ideal: 480 },
+                frameRate: { ideal: 30 },
+            },
+        });
+
+        video.srcObject = stream;
+        video.addEventListener('loadeddata', predictWebcam, { once: true });
+
+        setStatus('摄像头已开启：✌️ 下一张 · 👍 上一张');
+        cameraStarted = true;
+        cameraStarting = false;
+        document.body.classList.add('gestures-on');
+        return true;
+    } catch (err) {
+        console.warn('[tree] Camera unavailable:', err);
+        cameraStarting = false;
+        disableWebcamUI('摄像头不可用 · 鼠标仍可操作');
+        return false;
+    }
+}
+
+function disableWebcamUI(message) {
+    const wrapper = document.getElementById('webcam-wrapper');
+    if (wrapper) wrapper.style.display = 'none';
+    setStatus(message);
+}
+
+function predictWebcam() {
+    requestAnimationFrame(predictWebcam);
+
+    if (!handLandmarker || video.currentTime === lastVideoTime) return;
+
+    lastVideoTime = video.currentTime;
+
+    try {
+        processGestures(
+            handLandmarker.detectForVideo(video, performance.now())
+        );
+        consecutiveErrors = 0;
+    } catch (err) {
+        if (++consecutiveErrors === ERROR_LIMIT) {
+            console.warn('[tree] Gesture detection failed:', err);
+            setStatus('手势识别异常 · 鼠标仍可操作');
+        }
+    }
+}
+
+function fingerExtended(lm, tip, pip, mcp) {
+    const wrist = lm[0];
+    const tipPoint = lm[tip];
+    const pipPoint = lm[pip];
+    const mcpPoint = lm[mcp];
+
+    const tipDistance = Math.hypot(
+        tipPoint.x - wrist.x,
+        tipPoint.y - wrist.y
+    );
+
+    const pipDistance = Math.hypot(
+        pipPoint.x - wrist.x,
+        pipPoint.y - wrist.y
+    );
+
+    return (
+        tipPoint.y < pipPoint.y &&
+        tipDistance > pipDistance * 1.08 &&
+        tipDistance > Math.hypot(
+            mcpPoint.x - wrist.x,
+            mcpPoint.y - wrist.y
+        ) * 1.12
+    );
+}
+
+/** 👍：拇指伸出，其余四指收拢。 */
+function thumbUpGesture(lm, handSize) {
+    const wrist = lm[0];
+    const tip = lm[4];
+    const ip = lm[3];
+    const mcp = lm[2];
+
+    const distTip = Math.hypot(tip.x - wrist.x, tip.y - wrist.y);
+    const distIp = Math.hypot(ip.x - wrist.x, ip.y - wrist.y);
+    const distMcp = Math.hypot(mcp.x - wrist.x, mcp.y - wrist.y);
+
+    const thumbExtended =
+        tip.y < mcp.y - 0.01 &&
+        distTip > distIp * 1.06 &&
+        distTip > distMcp * 1.15;
+
+    const tips = [lm[8], lm[12], lm[16], lm[20]];
+    const avgTipDist = tips.reduce(
+        (sum, t) => sum + Math.hypot(t.x - wrist.x, t.y - wrist.y), 0
+    ) / tips.length;
+
+    return thumbExtended && avgTipDist / handSize < CONFIG.gestures.fistExtensionRatio;
+}
+
+function classifyGesture(lm, handSize) {
+    const wrist = lm[0];
+
+    const index = fingerExtended(lm, 8, 6, 5);
+    const middle = fingerExtended(lm, 12, 10, 9);
+    const ring = fingerExtended(lm, 16, 14, 13);
+    const pinky = fingerExtended(lm, 20, 18, 17);
+
+    // V字：食指和中指伸展，无名指和小指弯曲
+    if (index && middle && !ring && !pinky) {
+        return 'V';
+    }
+
+    const tips = [lm[8], lm[12], lm[16], lm[20]];
+
+    const avgTipDist = tips.reduce((sum, t) => {
+        return sum + Math.hypot(
+            t.x - wrist.x,
+            t.y - wrist.y
+        );
+    }, 0) / tips.length;
+
+    const extensionRatio = avgTipDist / handSize;
+
+    const pinchRatio = Math.hypot(
+        lm[4].x - lm[8].x,
+        lm[4].y - lm[8].y
+    ) / handSize;
+
+    const g = CONFIG.gestures;
+
+    // 👍 要排在握拳前面：两者都是四指收拢，靠拇指区分
+    if (thumbUpGesture(lm, handSize)) return 'THUMB_UP';
+
+    // 优先握拳，再识别捏合和张手
+    if (extensionRatio < g.fistExtensionRatio) {
+        return 'TREE';
+    }
+
+    if (pinchRatio < g.pinchRatio) {
+        return 'PINCH';
+    }
+
+    if (extensionRatio > g.openExtensionRatio) {
+        return 'SCATTER';
+    }
+
+    return null;
+}
+
+function applyGesture(gesture) {
+    switch (gesture) {
+        case 'TREE':
+            STATE.mode = 'TREE';
+            STATE.focusTarget = null;
+            setStatus(MODE_LABEL.TREE);
+            break;
+
+        case 'SCATTER':
+            STATE.mode = 'SCATTER';
+            STATE.focusTarget = null;
+            setStatus(MODE_LABEL.SCATTER);
+            break;
+
+        case 'PINCH':
+            if (isGiftActive()) focusGiftPhoto();
+            else focusPhoto(selectedPhotoIndex);
+            break;
+
+        case 'V':
+            if (isGiftActive()) nextGiftPhoto();
+            else nextPhoto();
+            break;
+
+        case 'THUMB_UP':
+            if (isGiftActive()) {
+                prevGiftPhoto();
+                setStatus('上一张照片');
+            }
+            break;
+    }
+}
+
+function processGestures(result) {
+    if (!result.landmarks?.length) {
+        STATE.hand.detected = false;
+
+        if (!isGiftActive() && activeGesture === 'PINCH' && STATE.mode === 'FOCUS') {
+            STATE.mode = 'TREE';
+            STATE.focusTarget = null;
+            setStatus(MODE_LABEL.TREE);
+        }
+
+        candidateGesture = null;
+        candidateFrames = 0;
+        neutralFrames = 0;
+        activeGesture = null;
+        setStatus('未检测到手');
+        setDebug('—');
+        return;
+    }
+
+    const lm = result.landmarks[0];
+    const wrist = lm[0];
+    const middleMCP = lm[9];
+
+    const handSize = Math.hypot(
+        middleMCP.x - wrist.x,
+        middleMCP.y - wrist.y
+    );
+
+    if (handSize < CONFIG.gestures.minHandSize) {
+        STATE.hand.detected = false;
+        return;
+    }
+
+    STATE.hand.detected = true;
+
+    STATE.hand.x = -(middleMCP.x - 0.5) * 2;
+    STATE.hand.y = (middleMCP.y - 0.5) * 2;
+
+    const pinchRatio = Math.hypot(
+        lm[4].x - lm[8].x,
+        lm[4].y - lm[8].y
+    ) / handSize;
+
+    const gesture = classifyGesture(lm, handSize);
+
+    setDebug(
+        `gesture ${gesture || 'NEUTRAL'} · pinch ${pinchRatio.toFixed(2)}`
+    );
+
+    // 中立状态相当于释放手势，允许下一次V字触发
+    if (!gesture) {
+        candidateGesture = null;
+        candidateFrames = 0;
+        neutralFrames++;
+
+        if (neutralFrames >= CONFIRM_FRAMES) {
+            if (!isGiftActive() && activeGesture === 'PINCH' && STATE.mode === 'FOCUS') {
+                STATE.mode = 'TREE';
+                STATE.focusTarget = null;
+                setStatus(MODE_LABEL.TREE);
+            }
+
+            activeGesture = null;
+        }
+        return;
+    }
+
+    neutralFrames = 0;
+
+    if (gesture === candidateGesture) {
+        candidateFrames++;
+    } else {
+        candidateGesture = gesture;
+        candidateFrames = 1;
+    }
+
+    if (candidateFrames < CONFIRM_FRAMES) return;
+
+    // 同一手势保持期间只执行一次
+    if (gesture === activeGesture) return;
+
+    activeGesture = gesture;
+    applyGesture(gesture);
+}
