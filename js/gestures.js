@@ -5,7 +5,7 @@
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 import { CONFIG, STATE } from './config.js';
 import { particleSystem } from './particle.js';
-import { setStatus, setDebug } from './ui.js';
+import { setStatus, setDebug, showToast } from './ui.js';
 import {
     focusCurrentPhoto as focusGiftPhoto,
     isGiftActive,
@@ -77,15 +77,78 @@ function nextPhoto() {
     focusPhoto(selectedPhotoIndex + 1);
 }
 
+/** 两个入口按钮（创建者 / 礼物面板）的状态一起更新。 */
+function setGestureButton(text, busy = false) {
+    for (const id of ['camera-btn', 'gift-camera-btn']) {
+        const button = document.getElementById(id);
+        if (!button) continue;
+        button.textContent = text;
+        button.disabled = busy;
+    }
+}
+
+/** 失败也要让用户看见原因，而不是把预览框一藏了之。 */
+function fail(message) {
+    cameraStarting = false;
+    document.body.classList.remove('gestures-on');
+    setStatus(message);
+    showToast(message, 6500);
+    setGestureButton('重试开启手势', false);
+}
+
+function withTimeout(promise, milliseconds, message) {
+    return Promise.race([
+        promise,
+        new Promise((_, reject) =>
+            setTimeout(() => reject(new Error(message)), milliseconds)
+        ),
+    ]);
+}
+
 export async function initGestures() {
-    if (cameraStarted || cameraStarting) return cameraStarted;
+    if (cameraStarted) return true;
+    if (cameraStarting) return false;
     cameraStarting = true;
 
     video = document.getElementById('webcam');
 
+    // 先申请摄像头：权限被拒时立刻给反馈，不要先花十几秒下载模型
+    if (!navigator.mediaDevices?.getUserMedia) {
+        fail('浏览器不支持摄像头 · 鼠标和方向键仍可切换照片');
+        return false;
+    }
+
+    setGestureButton('请求摄像头权限…', true);
+    setStatus('正在请求摄像头权限…');
+
+    let stream;
+    try {
+        stream = await withTimeout(
+            navigator.mediaDevices.getUserMedia({
+                video: {
+                    width: { ideal: 640 },
+                    height: { ideal: 480 },
+                    frameRate: { ideal: 30 },
+                },
+            }),
+            15000,
+            '摄像头授权等待超时'
+        );
+    } catch (err) {
+        console.warn('[tree] Camera unavailable:', err);
+        const message = err.name === 'NotAllowedError'
+            ? '摄像头权限被拒绝，请在浏览器地址栏放行后点这里重试'
+            : `摄像头不可用：${err.message || err.name || '未知错误'}`;
+        fail(message);
+        return false;
+    }
+
+    video.srcObject = stream;
+    setGestureButton('加载手势模型…', true);
+    setStatus('摄像头已连接，正在加载手势模型…');
+
     try {
         const vision = await FilesetResolver.forVisionTasks(WASM_PATH);
-
         handLandmarker = await HandLandmarker.createFromOptions(vision, {
             baseOptions: {
                 modelAssetPath: MODEL_PATH,
@@ -96,46 +159,21 @@ export async function initGestures() {
         });
     } catch (err) {
         console.warn('[tree] MediaPipe model failed:', err);
-        cameraStarting = false;
-        disableWebcamUI('手势模型加载失败 · 鼠标仍可操作');
+        stream.getTracks().forEach((track) => track.stop());
+        video.srcObject = null;
+        fail('手势模型加载失败，请检查网络后重试 · 鼠标仍可操作');
         return false;
     }
 
-    if (!navigator.mediaDevices?.getUserMedia) {
-        cameraStarting = false;
-        disableWebcamUI('浏览器不支持摄像头');
-        return false;
-    }
+    video.addEventListener('loadeddata', predictWebcam, { once: true });
 
-    try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-            video: {
-                width: { ideal: 640 },
-                height: { ideal: 480 },
-                frameRate: { ideal: 30 },
-            },
-        });
-
-        video.srcObject = stream;
-        video.addEventListener('loadeddata', predictWebcam, { once: true });
-
-        setStatus('摄像头已开启：✌️ 下一张 · 👍 上一张');
-        cameraStarted = true;
-        cameraStarting = false;
-        document.body.classList.add('gestures-on');
-        return true;
-    } catch (err) {
-        console.warn('[tree] Camera unavailable:', err);
-        cameraStarting = false;
-        disableWebcamUI('摄像头不可用 · 鼠标仍可操作');
-        return false;
-    }
-}
-
-function disableWebcamUI(message) {
-    const wrapper = document.getElementById('webcam-wrapper');
-    if (wrapper) wrapper.style.display = 'none';
-    setStatus(message);
+    setStatus('摄像头已开启：✌️ 下一张 · 👍 上一张');
+    cameraStarted = true;
+    cameraStarting = false;
+    document.body.classList.add('gestures-on');
+    setGestureButton('手势已开启 ✓', false);
+    showToast('手势已开启：✌️ 下一张 · 👍 上一张 · 🤏 聚焦 · 🖐 星云', 4000);
+    return true;
 }
 
 function predictWebcam() {

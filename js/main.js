@@ -8,6 +8,7 @@ import { createSnow, updateSnow } from './snow.js';
 import { initPhotos, loadInitialPhotos } from './photos.js';
 import { updateParticles } from './particle.js';
 import { initUI } from './ui.js';
+import { initGestures } from './gestures.js';
 import { initGift, isGiftActive } from './gift.js';
 import { initDemo, updateDemo } from './demo.js';
 import { particleSystem } from './particle.js';
@@ -31,7 +32,11 @@ async function boot() {
 
     initUI();
 
-    // 先让画面动起来；手势模型是用户点按钮后才加载的，绝不阻塞首屏
+    // 像原项目一样自动尝试开启手势（浏览器会弹授权框）；
+    // 被拒绝 / 没摄像头时会给出可见提示，按钮仍可重试。绝不阻塞首屏渲染。
+    initGestures();
+
+    // 先让画面动起来
     animate();
     hideLoader();
 

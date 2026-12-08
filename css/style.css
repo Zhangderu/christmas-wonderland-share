@@ -447,6 +447,27 @@ input[type='file'] {
 #debug-info { top: 4px; left: 4px; display: none; }
 .debug-visible #debug-info { display: block; }
 
+/* ============ 可见提示（不依赖摄像头预览框） ============ */
+#toast {
+    position: fixed;
+    left: 50%;
+    bottom: 84px;
+    transform: translateX(-50%);
+    z-index: 200;
+    max-width: min(90vw, 540px);
+    padding: 12px 20px;
+    border: 1px solid rgba(212, 175, 55, 0.55);
+    border-radius: 8px;
+    background: rgba(18, 12, 36, 0.95);
+    color: #ffe9b8;
+    font: 13px/1.5 system-ui, sans-serif;
+    text-align: center;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+    backdrop-filter: blur(10px);
+}
+
+#toast[hidden] { display: none; }
+
 /* ============ H 隐藏全部界面 ============ */
 .ui-hidden-all .brand,
 .ui-hidden-all .side-panel,

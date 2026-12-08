@@ -65,8 +65,9 @@ export function initUI() {
         saveShareFile(document.getElementById('gift-title-input')?.value);
     });
 
-    document.getElementById('camera-btn')?.addEventListener('click', (event) => startCamera(event.currentTarget));
-    document.getElementById('gift-camera-btn')?.addEventListener('click', (event) => startCamera(event.currentTarget));
+    // 手势按钮的文字和禁用状态由 gestures.js 统一管理，这里只触发
+    document.getElementById('camera-btn')?.addEventListener('click', () => initGestures());
+    document.getElementById('gift-camera-btn')?.addEventListener('click', () => initGestures());
 
     window.addEventListener('keydown', onKeyDown);
 
@@ -133,20 +134,6 @@ function setHint(text, permanent = false) {
     hint.hidden = false;
     clearTimeout(setHint.timer);
     if (!permanent) setHint.timer = setTimeout(() => { hint.hidden = true; }, 4000);
-}
-
-/* ---------- 手势摄像头 ---------- */
-
-async function startCamera(button) {
-    if (button.disabled) return;
-    const label = button.textContent;
-    button.disabled = true;
-    button.textContent = '加载手势模型…';
-
-    const ok = await initGestures();
-    button.textContent = ok ? '手势已开启 ✓' : '重试开启手势';
-    button.disabled = ok;
-    if (!ok) setTimeout(() => { button.textContent = label; }, 2500);
 }
 
 /* ---------- 保存画面 ---------- */
@@ -229,6 +216,16 @@ export function setStatus(text) {
 
 export function setDebug(text) {
     if (debugEl) debugEl.textContent = text;
+}
+
+/** 独立提示条：摄像头权限被拒时预览框可能隐藏，提示不能跟着一起消失。 */
+export function showToast(text, duration = 4000) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = false;
+    clearTimeout(showToast.timer);
+    showToast.timer = setTimeout(() => { el.hidden = true; }, duration);
 }
 
 export function hideLoader() {
