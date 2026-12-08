@@ -75,6 +75,20 @@ function nextPhoto() {
     }
 
     focusPhoto(selectedPhotoIndex + 1);
+    setStatus(`✌️ 下一张 · ${selectedPhotoIndex + 1} / ${photos.length}`);
+}
+
+/** 创建者模式的上一张（礼物模式走 gift.js 的 prevGiftPhoto）。 */
+function prevPhoto() {
+    const photos = getPhotos();
+
+    if (!photos.length) {
+        setStatus('请先上传照片');
+        return;
+    }
+
+    focusPhoto(selectedPhotoIndex - 1);
+    setStatus(`👍 上一张 · ${selectedPhotoIndex + 1} / ${photos.length}`);
 }
 
 /** 两个入口按钮（创建者 / 礼物面板）的状态一起更新。 */
@@ -214,32 +228,6 @@ function predictWebcam() {
     }
 }
 
-function fingerExtended(lm, tip, pip, mcp) {
-    const wrist = lm[0];
-    const tipPoint = lm[tip];
-    const pipPoint = lm[pip];
-    const mcpPoint = lm[mcp];
-
-    const tipDistance = Math.hypot(
-        tipPoint.x - wrist.x,
-        tipPoint.y - wrist.y
-    );
-
-    const pipDistance = Math.hypot(
-        pipPoint.x - wrist.x,
-        pipPoint.y - wrist.y
-    );
-
-    return (
-        tipPoint.y < pipPoint.y &&
-        tipDistance > pipDistance * 1.08 &&
-        tipDistance > Math.hypot(
-            mcpPoint.x - wrist.x,
-            mcpPoint.y - wrist.y
-        ) * 1.12
-    );
-}
-
 /** 👍：拇指伸出，其余四指收拢。 */
 function thumbUpGesture(lm, handSize) {
     const wrist = lm[0];
@@ -251,10 +239,12 @@ function thumbUpGesture(lm, handSize) {
     const distIp = Math.hypot(ip.x - wrist.x, ip.y - wrist.y);
     const distMcp = Math.hypot(mcp.x - wrist.x, mcp.y - wrist.y);
 
+    // 拇指伸出的判定以“指尖比指根离掌根更远”的相对距离为主，
+    // 不再强制 tip.y < mcp.y，手横过来或略微倾斜也能识别。
     const thumbExtended =
-        tip.y < mcp.y - 0.01 &&
-        distTip > distIp * 1.06 &&
-        distTip > distMcp * 1.15;
+        distTip > distIp * 1.04 &&
+        distTip > distMcp * 1.10 &&
+        (tip.y < mcp.y - 0.005 || distTip > distMcp * 1.22);
 
     const tips = [lm[8], lm[12], lm[16], lm[20]];
     const avgTipDist = tips.reduce(
@@ -264,18 +254,24 @@ function thumbUpGesture(lm, handSize) {
     return thumbExtended && avgTipDist / handSize < CONFIG.gestures.fistExtensionRatio;
 }
 
+/** 单指是否伸直：用指尖到掌根距离 / 中指根部到掌根距离的相对比例，
+ *  不依赖绝对 y 方向，手横过来、侧对摄像头也能识别。 */
+function fingerExtendedRatio(lm, tip, pip, mcp) {
+    const wrist = lm[0];
+    const tipDist = Math.hypot(lm[tip].x - wrist.x, lm[tip].y - wrist.y);
+    const pipDist = Math.hypot(lm[pip].x - wrist.x, lm[pip].y - wrist.y);
+    const mcpDist = Math.hypot(lm[mcp].x - wrist.x, lm[mcp].y - wrist.y);
+    if (mcpDist < 1e-6) return 0;
+    return (tipDist + pipDist) / (2 * mcpDist);
+}
+
 function classifyGesture(lm, handSize) {
     const wrist = lm[0];
 
-    const index = fingerExtended(lm, 8, 6, 5);
-    const middle = fingerExtended(lm, 12, 10, 9);
-    const ring = fingerExtended(lm, 16, 14, 13);
-    const pinky = fingerExtended(lm, 20, 18, 17);
-
-    // V字：食指和中指伸展，无名指和小指弯曲
-    if (index && middle && !ring && !pinky) {
-        return 'V';
-    }
+    const indexR = fingerExtendedRatio(lm, 8, 6, 5);
+    const middleR = fingerExtendedRatio(lm, 12, 10, 9);
+    const ringR = fingerExtendedRatio(lm, 16, 14, 13);
+    const pinkyR = fingerExtendedRatio(lm, 20, 18, 17);
 
     const tips = [lm[8], lm[12], lm[16], lm[20]];
 
@@ -297,6 +293,12 @@ function classifyGesture(lm, handSize) {
 
     // 👍 要排在握拳前面：两者都是四指收拢，靠拇指区分
     if (thumbUpGesture(lm, handSize)) return 'THUMB_UP';
+
+    // V字：食指、中指明显伸直，无名指、小指明显收拢。
+    // 用相对比例判定，容忍手指不完全竖直；阈值留余量，比 V 更容易触发。
+    if (indexR > 1.35 && middleR > 1.35 && ringR < 1.28 && pinkyR < 1.28) {
+        return 'V';
+    }
 
     // 优先握拳，再识别捏合和张手
     if (extensionRatio < g.fistExtensionRatio) {
@@ -334,14 +336,20 @@ function applyGesture(gesture) {
             break;
 
         case 'V':
-            if (isGiftActive()) nextGiftPhoto();
-            else nextPhoto();
+            if (isGiftActive()) {
+                nextGiftPhoto();
+                setStatus('✌️ 下一张');
+            } else {
+                nextPhoto();
+            }
             break;
 
         case 'THUMB_UP':
             if (isGiftActive()) {
                 prevGiftPhoto();
-                setStatus('上一张照片');
+                setStatus('👍 上一张');
+            } else {
+                prevPhoto();
             }
             break;
     }
