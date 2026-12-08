@@ -94,11 +94,15 @@ js/
   demo.js                 演示模式
   music.js                圣诞音乐播放器
   utils.js                工具函数
+vendor/
+  three/                  Three.js 核心与 5 个 addons（本地）
+  mediapipe/              vision_bundle.mjs + hand_landmarker.task + wasm/（本地）
+fonts/                    Cinzel 字体（本地）
 images/                   可选的预置照片（manifest.json）
 .github/workflows/        GitHub Pages 自动部署
 ```
 
-依赖通过 importmap 从 CDN 引入：Three.js 0.160、MediaPipe Tasks Vision 0.10。
+依赖已全部本地化到 `vendor/`：Three.js 0.160、MediaPipe Tasks Vision 0.10、手势模型 `hand_landmarker.task`、WASM 运行时与 Cinzel 字体。页面不请求任何海外 CDN，国内可稳定加载手势（首次需从本站下载约 16MB 的手势模型与 WASM，之后走浏览器缓存）。
 
 ## 📄 License
 

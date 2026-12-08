@@ -1,4 +1,13 @@
-﻿/* ============ 基础 ============ */
+﻿/* ============ 本地字体（不依赖 Google Fonts） ============ */
+@font-face {
+    font-family: 'Cinzel';
+    font-style: normal;
+    font-weight: 400 700;
+    font-display: swap;
+    src: url('../fonts/cinzel-latin.woff2') format('woff2');
+}
+
+/* ============ 基础 ============ */
 * { box-sizing: border-box; }
 
 body {

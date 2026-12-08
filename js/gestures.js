@@ -13,11 +13,10 @@ import {
     prevPhoto as prevGiftPhoto,
 } from './gift.js';
 
-const WASM_PATH =
-    'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm';
-
-const MODEL_PATH =
-    'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+// 本地资源：不依赖海外 CDN，国内可稳定加载。
+// 用 import.meta.url 解析，确保在任何部署子路径下都能找到 vendor 目录。
+const WASM_PATH = new URL('../vendor/mediapipe/wasm', import.meta.url).href;
+const MODEL_PATH = new URL('../vendor/mediapipe/hand_landmarker.task', import.meta.url).href;
 
 const MODE_LABEL = {
     TREE: '✊ 握拳 · 聚成圣诞树',

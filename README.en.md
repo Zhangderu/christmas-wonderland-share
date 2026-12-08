@@ -43,4 +43,4 @@ Then open <http://localhost:8000>.
 
 ## Stack
 
-Three.js 0.160 + MediaPipe Tasks Vision 0.10, loaded from CDN via importmap. Plain ES Modules, no bundler. MIT licensed.
+Three.js 0.160 + MediaPipe Tasks Vision 0.10 and the hand-landmarker model are all vendored locally under `vendor/` — no overseas CDN requests, so gesture control works reliably in mainland China. Plain ES Modules, no bundler. MIT licensed.
